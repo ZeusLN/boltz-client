@@ -7,7 +7,7 @@ import (
 	"math"
 
 	"github.com/btcsuite/btcd/btcec/v2"
-	"github.com/btcsuite/btcd/txscript"
+	"github.com/btcsuite/btcd/txscript/v2"
 )
 
 const sigHashType = txscript.SigHashDefault
@@ -76,22 +76,14 @@ func (output *OutputDetails) IsRefund() bool {
 
 func NewTxFromHex(currency Currency, hexString string, ourOutputBlindingKey *btcec.PrivateKey) (Transaction, error) {
 	if currency == CurrencyLiquid {
-		liquidTx, err := NewLiquidTxFromHex(hexString, ourOutputBlindingKey)
-		if err == nil {
-			return liquidTx, nil
-		}
+		return nil, errors.New("liquid is not supported in this build")
 	}
 
 	return NewBtcTxFromHex(hexString)
 }
 
 func TransactionCurrency(transaction Transaction) Currency {
-	switch transaction.(type) {
-	case *LiquidTransaction:
-		return CurrencyLiquid
-	default:
-		return CurrencyBtc
-	}
+	return CurrencyBtc
 }
 
 type OutputResult struct {
@@ -108,10 +100,10 @@ func (results Results) SetErr(id string, err error) {
 }
 
 func ConstructTransaction(network *Network, currency Currency, outputs []OutputDetails, fee Fee, boltzApi *Api) (Transaction, Results, error) {
-	construct := constructBtcTransaction
 	if currency == CurrencyLiquid {
-		construct = constructLiquidTransaction
+		return nil, nil, errors.New("liquid is not supported in this build")
 	}
+	construct := constructBtcTransaction
 	results := make(Results, len(outputs))
 
 	getOutValues := func(fee uint64) map[string]uint64 {

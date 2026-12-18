@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/txscript"
-	"github.com/btcsuite/btcd/wire"
+	"github.com/btcsuite/btcd/address/v2"
+	"github.com/btcsuite/btcd/btcutil/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
+	"github.com/btcsuite/btcd/wire/v2"
 )
 
 type BtcTransaction struct {
@@ -50,7 +51,7 @@ func (transaction *BtcTransaction) VSize() uint64 {
 }
 
 func (transaction *BtcTransaction) FindVout(network *Network, addressToFind string) (uint32, uint64, error) {
-	toFind, err := btcutil.DecodeAddress(addressToFind, network.Btc)
+	toFind, err := address.DecodeAddress(addressToFind, network.Btc)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -124,7 +125,7 @@ func constructBtcTransaction(network *Network, outputs []OutputDetails, outValue
 	}
 
 	for rawAddress, value := range outValues {
-		outputAddress, err := btcutil.DecodeAddress(rawAddress, network.Btc)
+		outputAddress, err := address.DecodeAddress(rawAddress, network.Btc)
 		if err != nil {
 			return nil, errors.New("Could not decode address: " + err.Error())
 		}

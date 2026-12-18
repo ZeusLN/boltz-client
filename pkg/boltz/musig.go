@@ -7,9 +7,8 @@ import (
 	"slices"
 
 	"github.com/btcsuite/btcd/btcec/v2/schnorr/musig2"
-	"github.com/btcsuite/btcd/wire"
+	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/decred/dcrd/dcrec/secp256k1/v4"
-	liquidtx "github.com/vulpemventures/go-elements/transaction"
 )
 
 type MusigSession struct {
@@ -81,10 +80,9 @@ func (session *MusigSession) Finalize(transaction Transaction, outputs []OutputD
 		return errors.New("outputs do not contain session swap tree")
 	}
 	if isLiquid {
-		hash = liquidTaprootHash(&transaction.(*LiquidTransaction).Transaction, network, outputs, idx, true)
-	} else {
-		hash, err = btcTaprootHash(transaction, outputs, idx)
+		return errors.New("liquid is not supported in this build")
 	}
+	hash, err = btcTaprootHash(transaction, outputs, idx)
 	if err != nil {
 		return err
 	}
@@ -106,12 +104,7 @@ func (session *MusigSession) Finalize(transaction Transaction, outputs []OutputD
 	}
 
 	signature := session.FinalSig().Serialize()
-	if isLiquid {
-		tx := transaction.(*LiquidTransaction)
-		tx.Transaction.Inputs[idx].Witness = liquidtx.TxWitness{signature}
-	} else {
-		tx := transaction.(*BtcTransaction)
-		tx.MsgTx().TxIn[idx].Witness = wire.TxWitness{signature}
-	}
+	tx := transaction.(*BtcTransaction)
+	tx.MsgTx().TxIn[idx].Witness = wire.TxWitness{signature}
 	return nil
 }

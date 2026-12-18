@@ -5,15 +5,13 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr/musig2"
-	"github.com/btcsuite/btcd/btcutil"
-	"github.com/btcsuite/btcd/chaincfg/chainhash"
-	"github.com/btcsuite/btcd/txscript"
+	"github.com/btcsuite/btcd/chainhash/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
 	"github.com/lightningnetwork/lnd/input"
-	"github.com/vulpemventures/go-elements/payment"
-	"github.com/vulpemventures/go-elements/taproot"
 )
 
 const leafVersionLiquid = 196
@@ -29,11 +27,10 @@ type SwapTree struct {
 	ourKey   *btcec.PrivateKey
 	boltzKey *btcec.PublicKey
 
-	aggregateKey  *musig2.AggregateKey
-	rootNode      txscript.TapNode
-	indexed       *txscript.IndexedTapScriptTree
-	liquidIndexed *taproot.IndexedElementsTapScriptTree
-	taprootTweak  musig2.KeyTweakDesc
+	aggregateKey *musig2.AggregateKey
+	rootNode     txscript.TapNode
+	indexed      *txscript.IndexedTapScriptTree
+	taprootTweak musig2.KeyTweakDesc
 }
 
 func (tree *SwapTree) Serialize() *SerializedTree {
@@ -57,24 +54,16 @@ func (tree *SwapTree) Init(
 	ourKey *btcec.PrivateKey,
 	boltzKey *btcec.PublicKey,
 ) error {
-	if currency != CurrencyBtc && currency != CurrencyLiquid {
-		return errors.New("invalid currency")
+	if currency != CurrencyBtc {
+		return errors.New("only BTC currency is supported in this build")
 	}
-	tree.isLiquid = currency == CurrencyLiquid
+	tree.isLiquid = false
 	tree.isClaim = isClaim
 	tree.ourKey = ourKey
 	tree.boltzKey = boltzKey
 
-	if tree.isLiquid {
-		tree.liquidIndexed = taproot.AssembleTaprootScriptTree(
-			taproot.TapElementsLeaf{TapLeaf: tree.ClaimLeaf},
-			taproot.TapElementsLeaf{TapLeaf: tree.RefundLeaf},
-		)
-		tree.rootNode = tree.liquidIndexed.RootNode
-	} else {
-		tree.indexed = txscript.AssembleTaprootScriptTree(tree.ClaimLeaf, tree.RefundLeaf)
-		tree.rootNode = tree.indexed.RootNode
-	}
+	tree.indexed = txscript.AssembleTaprootScriptTree(tree.ClaimLeaf, tree.RefundLeaf)
+	tree.rootNode = tree.indexed.RootNode
 
 	scriptRoot := tree.rootNode.TapHash()
 
@@ -89,9 +78,6 @@ func (tree *SwapTree) Init(
 
 	// after we got the internal key, we can compute the taproot tweak
 	tag := chainhash.TagTapTweak
-	if tree.isLiquid {
-		tag = taproot.TagTapTweakElements
-	}
 	tapTweakHash := chainhash.TaggedHash(
 		tag, schnorr.SerializePubKey(internalKey.FinalKey), scriptRoot[:],
 	)
@@ -109,20 +95,11 @@ func (tree *SwapTree) PubKey() *btcec.PublicKey {
 
 func (tree *SwapTree) Address(network *Network, blindingPubKey *btcec.PublicKey) (string, error) {
 	key := tree.aggregateKey.FinalKey
-	if tree.isLiquid {
-		p2tr, err := payment.FromTweakedKey(key, network.Liquid, blindingPubKey)
-		if err != nil {
-			return "", err
-		}
-
-		return p2tr.ConfidentialTaprootAddress()
-	} else {
-		address, err := btcutil.NewAddressTaproot(toXOnly(key), network.Btc)
-		if err != nil {
-			return "", err
-		}
-		return address.EncodeAddress(), nil
+	addr, err := address.NewAddressTaproot(toXOnly(key), network.Btc)
+	if err != nil {
+		return "", err
 	}
+	return addr.EncodeAddress(), nil
 }
 
 func (tree *SwapTree) CheckAddress(expected string, network *Network, blindingPubKey *btcec.PublicKey) error {
@@ -139,22 +116,13 @@ func (tree *SwapTree) CheckAddress(expected string, network *Network, blindingPu
 func (tree *SwapTree) GetControlBlock(isRefund bool) ([]byte, error) {
 	internalKey := tree.aggregateKey.PreTweakedKey
 	leafHash := tree.GetLeafHash(isRefund)
-	if tree.isLiquid {
-		idx := tree.liquidIndexed.LeafProofIndex[leafHash]
-		controlBlock := tree.liquidIndexed.LeafMerkleProofs[idx].ToControlBlock(internalKey)
-		return controlBlock.ToBytes()
-	} else {
-		idx := tree.indexed.LeafProofIndex[leafHash]
-		controlBlock := tree.indexed.LeafMerkleProofs[idx].ToControlBlock(internalKey)
-		return controlBlock.ToBytes()
-	}
+	idx := tree.indexed.LeafProofIndex[leafHash]
+	controlBlock := tree.indexed.LeafMerkleProofs[idx].ToControlBlock(internalKey)
+	return controlBlock.ToBytes()
 }
 
 func (tree *SwapTree) GetLeafHash(isRefund bool) chainhash.Hash {
 	leaf := tree.GetLeaf(isRefund)
-	if tree.isLiquid {
-		return liquidLeaf(leaf).TapHash()
-	}
 	return leaf.TapHash()
 }
 
@@ -251,12 +219,8 @@ func checkScript(actual []byte, expected *txscript.ScriptBuilder) error {
 	return nil
 }
 
-func liquidLeaf(leaf txscript.TapLeaf) taproot.TapElementsLeaf {
-	return taproot.TapElementsLeaf{TapLeaf: leaf}
-}
-
-func leafVersion(isLiuqid bool) txscript.TapscriptLeafVersion {
-	if isLiuqid {
+func leafVersion(isLiquid bool) txscript.TapscriptLeafVersion {
+	if isLiquid {
 		return leafVersionLiquid
 	}
 	return txscript.BaseLeafVersion
